@@ -5,18 +5,55 @@ export default function Home() {
   const chunks = loadChunks();
 
   return (
-    <div className="shell">
+    <div className="app">
       <aside className="sidebar">
         <div className="brand">
           <div className="brand__mark" aria-hidden="true">K</div>
           <div>
             <div className="brand__name">Knowledge Assistant</div>
-            <div className="brand__tag">Enterprise document search</div>
+            <div className="brand__tag">Enterprise AI search</div>
           </div>
         </div>
 
-        <div>
-          <div className="sidebar__section-title">Try a question</div>
+        <nav className="nav" aria-label="Workspace">
+          <span className="nav__item nav__item--active">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+            Ask
+          </span>
+          <span className="nav__item">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 19.5V5a2 2 0 0 1 2-2h13v18H6a2 2 0 0 1-2-2.5Z" />
+              <path d="M8 7h7M8 11h7" />
+            </svg>
+            Sources
+          </span>
+          <span className="nav__item">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 12h4l3 8 4-16 3 8h4" />
+            </svg>
+            Activity
+          </span>
+        </nav>
+
+        <div className="sidebar__block">
+          <div className="sidebar__label">Knowledge sources</div>
+          <div className="source-item">
+            <span className="source-item__icon" aria-hidden="true">H</span>
+            <div className="source-item__text">
+              <div className="source-item__name">Company Handbook</div>
+              <div className="source-item__meta">
+                Data/data.txt · {chunks.length} passages
+              </div>
+            </div>
+            <span className="source-item__status" title="Indexed" aria-label="Indexed" />
+          </div>
+        </div>
+
+        <div className="sidebar__block">
+          <div className="sidebar__label">Try a question</div>
           <div className="suggestions">
             <Suggestion question="What is the hybrid work schedule?" />
             <Suggestion question="How many days of annual leave do I get?" />
@@ -25,27 +62,9 @@ export default function Home() {
           </div>
         </div>
 
-        <div>
-          <div className="sidebar__section-title">How it works</div>
-          <ol className="pipeline">
-            <li>
-              <span className="pipeline__step">1</span>
-              <span>Split the handbook into {chunks.length} overlapping chunks.</span>
-            </li>
-            <li>
-              <span className="pipeline__step">2</span>
-              <span>Rank chunks against the question with TF-IDF similarity.</span>
-            </li>
-            <li>
-              <span className="pipeline__step">3</span>
-              <span>Answer from the top passages and cite each source.</span>
-            </li>
-          </ol>
-        </div>
-
         <div className="sidebar__foot">
-          Grounded in <strong>Data/data.txt</strong> (Company Handbook). If the answer is not in
-          the document, the assistant says so.
+          <span className="sidebar__foot-dot" aria-hidden="true" />
+          Answers are grounded in the handbook. Every answer cites the passage it came from.
         </div>
       </aside>
 
