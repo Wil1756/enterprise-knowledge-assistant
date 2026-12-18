@@ -2,6 +2,7 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 
 import { useEffect, useMemo, useState } from 'react';
+import type { CSSProperties } from 'react';
 import type { Chunk, DocumentMeta } from '@/lib/rag';
 import type { KnowledgeStats } from './Workspace';
 
@@ -135,7 +136,7 @@ export default function SourcesView({
       </header>
 
       <div className="page__body">
-        <div className="page__head">
+        <div className="page__head" data-reveal>
           <div>
             <h1>Knowledge sources</h1>
             <p>
@@ -171,11 +172,13 @@ export default function SourcesView({
               </div>
             ) : (
               <div className="search-results__list">
-                {hits.map((hit) => (
+                {hits.map((hit, index) => (
                   <button
                     type="button"
                     key={hit.chunkId}
                     className="hit-card"
+                    data-reveal
+                    style={{ '--reveal-delay': `${Math.min(index, 8) * 40}ms` } as CSSProperties}
                     onClick={() => {
                       setQuery('');
                       selectDoc(hit.docId);
@@ -194,7 +197,7 @@ export default function SourcesView({
           </section>
         ) : (
           <>
-            <div className="chip-row">
+            <div className="chip-row" data-reveal="fade">
               {categories.map((item) => (
                 <button
                   type="button"
@@ -209,12 +212,14 @@ export default function SourcesView({
 
             <div className="sources-layout">
               <div className="doc-grid">
-                {visibleDocs.map((doc) => (
+                {visibleDocs.map((doc, index) => (
                   <button
                     type="button"
                     key={doc.id}
                     className={`doc-card ${selectedId === doc.id ? 'doc-card--active' : ''}`}
                     onClick={() => selectDoc(doc.id)}
+                    data-reveal
+                    style={{ '--reveal-delay': `${Math.min(index, 8) * 45}ms` } as CSSProperties}
                   >
                     <div className="doc-card__top">
                       <span className="doc-card__icon" aria-hidden="true">{doc.title.charAt(0)}</span>
@@ -232,7 +237,7 @@ export default function SourcesView({
                 ))}
               </div>
 
-              <aside className="doc-detail">
+              <aside className="doc-detail" data-reveal="fade">
                 {loadingDoc && !detail ? (
                   <div className="empty-card"><p>Loading document...</p></div>
                 ) : detail ? (
@@ -262,7 +267,7 @@ export default function SourcesView({
                     </div>
 
                     {summary && (
-                      <div className="summary-card">
+                      <div className="summary-card" data-reveal>
                         <div className="summary-card__title">AI summary</div>
                         {summary.length > 0 ? (
                           <ul>

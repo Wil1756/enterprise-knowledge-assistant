@@ -7,10 +7,11 @@ An enterprise AI search workspace built with retrieval-augmented generation (RAG
 - **Ask the knowledge base** — eight suggested questions across HR, engineering, security, finance, product, support, and Uganda operations.
 - **Cited answers** — every answer links to the exact passage it came from. Open the source chips to read the passage, its document, section, relevance score, and BM25 score.
 - **Confidence and honesty** — each answer shows a confidence level and score, offers follow-up questions, and says "I couldn't find that" when the documents do not cover the topic.
+- **Do this next** — each grounded answer turns the matching policy sentences into up to three short action steps, and names the team that owns the document plus its last update date.
 - **Multi-document knowledge base** — 9 documents with 90+ passages in `Data/documents/`, covering the company handbook, HR benefits, engineering standards, security policy, IT support, finance and procurement, product playbook, customer support, and Uganda operations.
 - **Retrieval engine** — BM25 ranking with synonym expansion, document and section title boosts, and sentence-safe chunking.
 - **Sources explorer** — browse documents by category, search every passage, inspect sections, and generate an extractive AI summary of any document.
-- **Insights and evaluation** — 15 test questions measure whether the right document is retrieved and cited. The dashboard also shows usage, coverage, answer speed, recent questions, most-asked questions, and feedback totals.
+- **Insights and evaluation** — 15 test questions measure whether the right document is retrieved and cited. The dashboard also shows usage, coverage, answer speed, recent questions, most-asked questions, feedback totals, and a **knowledge gaps** list of questions the documents could not answer well.
 - **Answer tools** — copy an answer, mark it helpful or not helpful, and follow up with one click.
 - **Optional LLM** — set `OPENAI_API_KEY` to let a model write the answer from the same retrieved passages. Citations stay the same.
 - **Responsive** — desktop sidebar becomes a slide-out menu on phones and tablets.
@@ -52,15 +53,15 @@ Without `OPENAI_API_KEY`, the app uses extractive answers from the top passages.
 
 1. `loadDocuments()` parses each document into sections and sentence-safe chunks.
 2. `retrieve()` ranks chunks with BM25, synonym expansion, and title boosts.
-3. `answerQuestion()` extracts the best sentences with `[n]` citations, or lets an LLM write from the same passages.
+3. `answerQuestion()` extracts the best sentences with `[n]` citations, or lets an LLM write from the same passages. It also builds the `nextSteps` action brief and adds the document owner and update date.
 4. `evaluate()` runs the golden question set and reports retrieval accuracy.
-5. `getInsights()` reports usage, coverage, latency, and feedback.
+5. `getInsights()` reports usage, coverage, latency, feedback, and knowledge gaps.
 
 ## API
 
 | Method | Route | Purpose |
 | --- | --- | --- |
-| POST | `/api/ask` | Ask a question, get an answer, sources, confidence, and follow-ups |
+| POST | `/api/ask` | Ask a question, get an answer, sources, confidence, next steps, owner, and follow-ups |
 | GET | `/api/documents` | List documents, or pass `?doc=<id>` for sections and passages |
 | GET | `/api/search?q=` | Search every passage in the knowledge base |
 | POST | `/api/summarize` | Extract an AI summary for one document |

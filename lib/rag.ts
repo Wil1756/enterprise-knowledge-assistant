@@ -44,6 +44,9 @@ export interface RagResult {
   followUps: string[];
   latencyMs: number;
   grounded: boolean;
+  nextSteps: string[];
+  owner: string;
+  updated: string;
 }
 
 export interface SearchHit {
@@ -234,6 +237,7 @@ const STOP_WORDS = new Set([
   'the', 'their', 'them', 'then', 'there', 'these', 'they', 'this', 'to', 'us', 'was',
   'we', 'were', 'what', 'when', 'where', 'which', 'who', 'why', 'will', 'with', 'would',
   'you', 'your', 'about', 'after', 'before', 'all', 'any', 'also', 'more', 'most', 'not',
+  'long', 'often', 'fast', 'early', 'soon', 'big', 'small', 'usually', 'normally',
 ]);
 
 /** Group synonyms so a question matches the words used in the documents. */
@@ -376,6 +380,28 @@ function bm25(queryTokens: string[], chunk: Chunk, index: Index, position: numbe
 
 const NO_ANSWER = "I couldn't find that in the knowledge base. Try rephrasing, or ask about a document in the Sources tab.";
 
+/**
+ * Reject weak matches. If the question has words the documents never use,
+ * the matched words must cover most of the question before we answer.
+ */
+function hasEnoughEvidence(question: string, sources: Source[]): boolean {
+  if (sources.length === 0) return false;
+  const { index } = getIndex();
+  const base = Array.from(new Set(tokenize(question)));
+  if (base.length === 0) return false;
+
+  const vocab = base.filter((token) => (index.df.get(token) ?? 0) > 0);
+  const haystack = new Set(
+    sources.flatMap((source) => tokenize(`${source.docTitle} ${source.section} ${source.text}`, true))
+  );
+  const matched = vocab.filter((token) => haystack.has(token)).length;
+  const unknown = base.length - vocab.length;
+
+  if (matched === 0) return false;
+  if (unknown > 0 && matched / base.length < 0.75) return false;
+  return true;
+}
+
 export function retrieve(question: string, k = 3): Source[] {
   const { chunks, index } = getIndex();
   const baseTokens = tokenize(question);
@@ -415,47 +441,96 @@ export function retrieve(question: string, k = 3): Source[] {
 function extractAnswer(question: string, sources: Source[]): { answer: string; grounded: boolean } {
   if (sources.length === 0) return { answer: NO_ANSWER, grounded: false };
 
+  const baseQuery = new Set(tokenize(question));
   const queryTokens = new Set(tokenize(question, true));
+
+  const { chunks, index } = getIndex();
+  const totalChunks = chunks.length || 1;
+  // Rare words such as "email" or "maternity" count more than common ones such as "time".
+  const weightOf = (token: string) => {
+    const df = index.df.get(token) ?? 0;
+    return df === 0 ? 0.2 : Math.log(1 + (totalChunks - df + 0.5) / (df + 0.5));
+  };
 
   const candidates = sources.flatMap((source) =>
     source.text
       .split(/(?<=[.!?])\s+/)
       .map((sentence) => sentence.trim())
       .filter(Boolean)
-      .map((sentence) => {
+      .map((sentence, position) => {
         const tokens = tokenize(sentence, true);
-        const overlap = tokens.filter((token) => queryTokens.has(token)).length;
-        return { sentence, source, overlap };
+        // Direct question words count three times more than synonym matches.
+        let overlap = 0;
+        let direct = 0;
+        for (const token of new Set(tokens)) {
+          if (baseQuery.has(token)) {
+            overlap += 3 * weightOf(token);
+            direct += 1;
+          } else if (queryTokens.has(token)) {
+            overlap += weightOf(token);
+          }
+        }
+        return { sentence, source, overlap, direct, position };
       })
   );
 
-  // Short focused passages can be returned whole.
-  if (sources[0].text.length <= 220 && sources.length === 1) {
+  const ranked = candidates
+    .filter((item) => item.overlap > 0)
+    .sort(
+      (a, b) =>
+        b.overlap - a.overlap ||
+        b.direct - a.direct ||
+        a.source.citation - b.source.citation ||
+        a.position - b.position
+    );
+
+  // Prefer sentences that share real question words, not only synonyms.
+  const direct = ranked.filter((item) => item.direct > 0);
+  const pool = direct.length > 0 ? direct : ranked;
+
+  if (pool.length === 0) {
     return { answer: `${sources[0].text} [${sources[0].citation}]`, grounded: true };
   }
 
-  const relevant = candidates
-    .filter((item) => item.overlap > 0)
-    .sort((a, b) => b.overlap - a.overlap || a.source.citation - b.source.citation)
-    .slice(0, 3);
+  const topScore = pool[0].overlap;
+  const chosen = pool.filter((item) => item.overlap >= topScore * 0.85).slice(0, 2);
+  const anchor = chosen[0].source;
 
-  if (relevant.length === 0) {
-    return { answer: `${sources[0].text} [${sources[0].citation}]`, grounded: true };
+  // Add the next sentence and other chunks of the same section so the answer keeps
+  // the detail that follows (for example the Tuesday office day after the hybrid rule).
+  const keep = new Map<string, (typeof candidates)[number]>();
+  const add = (item: (typeof candidates)[number]) => {
+    keep.set(`${item.source.id}|${item.position}`, item);
+  };
+  for (const item of chosen) {
+    add(item);
+    const next = candidates.find(
+      (candidate) => candidate.source.id === item.source.id && candidate.position === item.position + 1
+    );
+    if (next) add(next);
+  }
+  for (const source of sources) {
+    if (source.docId === anchor.docId && source.section === anchor.section) {
+      for (const item of candidates) {
+        if (item.source.id === source.id) add(item);
+      }
+    }
   }
 
   // Keep sentences in source order so the answer reads naturally.
-  relevant.sort((a, b) => a.source.citation - b.source.citation);
+  const ordered = Array.from(keep.values()).sort(
+    (a, b) => a.source.citation - b.source.citation || a.position - b.position
+  );
   const seen = new Set<string>();
-  const answer = relevant
-    .filter((item) => {
-      if (seen.has(item.sentence)) return false;
-      seen.add(item.sentence);
-      return true;
-    })
-    .map((item) => `${item.sentence} [${item.source.citation}]`)
-    .join(' ');
+  const lines: string[] = [];
+  for (const item of ordered) {
+    if (lines.length >= 6) break;
+    if (seen.has(item.sentence)) continue;
+    seen.add(item.sentence);
+    lines.push(`${item.sentence} [${item.source.citation}]`);
+  }
 
-  return { answer, grounded: true };
+  return { answer: lines.join(' '), grounded: true };
 }
 
 function buildFollowUps(sources: Source[], question: string): string[] {
@@ -502,6 +577,53 @@ function buildFollowUps(sources: Source[], question: string): string[] {
   }
 
   return picks.slice(0, 3);
+}
+
+const ACTION_CUES = [
+  'must', 'should', 'need to', 'needs to', 'submit', 'report', 'contact', 'request',
+  'book', 'use ', 'send', 'upload', 'inform', 'notify', 'complete', 'approve',
+  'approval', 'within', 'before', 'do not', 'never', 'only', 'apply', 'open ', 'raise ', 'log ',
+];
+
+/** Turn the matching policy sentences into short, practical action steps. */
+function buildNextSteps(question: string, sources: Source[]): string[] {
+  if (sources.length === 0) return [];
+  const steps: string[] = [];
+  const seen = new Set<string>();
+  const questionTokens = new Set(tokenize(question, true));
+
+  const collect = (source: Source, limit: number) => {
+    const sentences = source.text
+      .split(/(?<=[.!?])\s+/)
+      .map((sentence) => sentence.trim())
+      .filter(Boolean);
+
+    for (const sentence of sentences) {
+      if (steps.length >= limit) break;
+      const lower = sentence.toLowerCase();
+      if (!ACTION_CUES.some((cue) => lower.includes(cue))) continue;
+      // A step must stay on topic: it needs at least one word from the question.
+      const sentenceTokens = tokenize(sentence, true);
+      if (!sentenceTokens.some((token) => questionTokens.has(token))) continue;
+      const clean = sentence.replace(/\s*\[\d+\]/g, '').replace(/\s+/g, ' ').trim();
+      if (clean.length < 24 || clean.length > 200) continue;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      steps.push(clean);
+    }
+  };
+
+  // The top passage is the best source for steps. Add other passages only if needed.
+  collect(sources[0], 3);
+  if (steps.length < 2) {
+    for (const source of sources.slice(1)) {
+      if (steps.length >= 3) break;
+      collect(source, 3);
+    }
+  }
+
+  return steps;
 }
 
 function confidenceFrom(sources: Source[]): { label: 'high' | 'medium' | 'low'; score: number } {
@@ -556,9 +678,10 @@ async function askLlm(question: string, sources: Source[]): Promise<string | nul
 
 export async function answerQuestion(question: string): Promise<RagResult> {
   const started = Date.now();
-  const sources = retrieve(question, 3);
-  const llmAnswer = await askLlm(question, sources);
-  const confidence = confidenceFrom(sources);
+  const retrieved = retrieve(question, 3);
+  const sources = hasEnoughEvidence(question, retrieved) ? retrieved : [];
+  const llmAnswer = sources.length > 0 ? await askLlm(question, sources) : null;
+  const confidence = sources.length > 0 ? confidenceFrom(sources) : { label: 'low' as const, score: 0 };
 
   let answer: string;
   let mode: RagResult['mode'];
@@ -576,6 +699,12 @@ export async function answerQuestion(question: string): Promise<RagResult> {
   }
 
   const latencyMs = Date.now() - started;
+  const firstCited = answer.match(/\[(\d+)\]/);
+  const answerSource =
+    sources.find((source) => firstCited && source.citation === Number(firstCited[1])) ?? sources[0];
+  const topDoc = answerSource
+    ? loadAll().docs.find((doc) => doc.id === answerSource.docId)
+    : undefined;
 
   analytics.push({
     question,
@@ -588,6 +717,16 @@ export async function answerQuestion(question: string): Promise<RagResult> {
   });
   if (analytics.length > 200) analytics.shift();
 
+  // Next steps come only from the passages that the answer actually cites.
+  const cited = new Set(
+    Array.from(answer.matchAll(/\[(\d+)\]/g)).map((match) => Number(match[1]))
+  );
+  const stepSources = sources.filter((source) => cited.has(source.citation));
+  let nextSteps = buildNextSteps(question, stepSources.length > 0 ? stepSources : sources);
+  if (nextSteps.length === 0 && topDoc?.owner) {
+    nextSteps = [`Ask the ${topDoc.owner} for the exact process or form.`];
+  }
+
   return {
     answer,
     sources,
@@ -597,6 +736,9 @@ export async function answerQuestion(question: string): Promise<RagResult> {
     followUps: buildFollowUps(sources, question),
     latencyMs,
     grounded,
+    nextSteps,
+    owner: topDoc?.owner ?? '',
+    updated: topDoc?.updated ?? '',
   };
 }
 
@@ -719,6 +861,22 @@ export function getInsights() {
     .slice(0, 5)
     .map(([title, count]) => ({ title, count }));
 
+  // Questions the documents could not answer well become a to-write list.
+  const gapMap = new Map<string, { question: string; count: number; at: number }>();
+  for (const event of analytics) {
+    if (event.answered && event.confidence !== 'low') continue;
+    const key = event.question.toLowerCase().trim();
+    const current = gapMap.get(key);
+    gapMap.set(key, {
+      question: current?.question ?? event.question.trim(),
+      count: (current?.count ?? 0) + 1,
+      at: Math.max(current?.at ?? 0, event.at),
+    });
+  }
+  const gaps = Array.from(gapMap.values())
+    .sort((a, b) => b.count - a.count || b.at - a.at)
+    .slice(0, 6);
+
   return {
     totalQuestions: total,
     answered,
@@ -727,6 +885,7 @@ export function getInsights() {
     recent: analytics.slice(-8).reverse(),
     topQuestions,
     topDocs,
+    gaps,
     feedback,
   };
 }

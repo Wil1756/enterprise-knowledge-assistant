@@ -2,6 +2,7 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 
 import { useCallback, useEffect, useState } from 'react';
+import type { CSSProperties } from 'react';
 
 interface EvalRow {
   question: string;
@@ -20,6 +21,7 @@ interface InsightsData {
     recent: { question: string; answered: boolean; confidence: string; latencyMs: number; topDoc: string | null }[];
     topQuestions: { question: string; count: number }[];
     topDocs: { title: string; count: number }[];
+    gaps: { question: string; count: number; at: number }[];
     feedback: { helpful: number; notHelpful: number };
   };
   evaluation: {
@@ -104,22 +106,22 @@ export default function InsightsView() {
         ) : data ? (
           <>
             <div className="stat-grid">
-              <div className="stat-card">
+              <div className="stat-card" data-reveal style={{ '--reveal-delay': '0ms' } as CSSProperties}>
                 <span className="stat-card__label">Documents indexed</span>
                 <span className="stat-card__value">{data.stats.documents}</span>
                 <span className="stat-card__hint">{data.stats.chunks} passages · {data.stats.words.toLocaleString()} words</span>
               </div>
-              <div className="stat-card">
+              <div className="stat-card" data-reveal style={{ '--reveal-delay': '60ms' } as CSSProperties}>
                 <span className="stat-card__label">Evaluation accuracy</span>
                 <span className="stat-card__value">{data.evaluation.accuracy}%</span>
                 <span className="stat-card__hint">{data.evaluation.passed} of {data.evaluation.total} test questions pass</span>
               </div>
-              <div className="stat-card">
+              <div className="stat-card" data-reveal style={{ '--reveal-delay': '120ms' } as CSSProperties}>
                 <span className="stat-card__label">Questions this session</span>
                 <span className="stat-card__value">{data.insights.totalQuestions}</span>
                 <span className="stat-card__hint">{data.insights.coverage}% answered from documents</span>
               </div>
-              <div className="stat-card">
+              <div className="stat-card" data-reveal style={{ '--reveal-delay': '180ms' } as CSSProperties}>
                 <span className="stat-card__label">Average answer time</span>
                 <span className="stat-card__value">{data.insights.avgLatencyMs} ms</span>
                 <span className="stat-card__hint">
@@ -128,7 +130,7 @@ export default function InsightsView() {
               </div>
             </div>
 
-            <section className="panel">
+            <section className="panel" data-reveal>
               <div className="panel__head">
                 <div>
                   <h2>Retrieval evaluation</h2>
@@ -153,7 +155,7 @@ export default function InsightsView() {
             </section>
 
             <div className="two-col">
-              <section className="panel">
+              <section className="panel" data-reveal>
                 <div className="panel__head">
                   <div>
                     <h2>Recent questions</h2>
@@ -180,7 +182,7 @@ export default function InsightsView() {
                 )}
               </section>
 
-              <section className="panel">
+              <section className="panel" data-reveal style={{ '--reveal-delay': '80ms' } as CSSProperties}>
                 <div className="panel__head">
                   <div>
                     <h2>Most asked</h2>
@@ -202,7 +204,34 @@ export default function InsightsView() {
               </section>
             </div>
 
-            <section className="panel">
+            <section className="panel" data-reveal>
+              <div className="panel__head">
+                <div>
+                  <h2>Knowledge gaps</h2>
+                  <p>Questions the documents could not answer well. Each one is a page your team should write next.</p>
+                </div>
+                <span className="panel__badge">{data.insights.gaps.length} open</span>
+              </div>
+              {data.insights.gaps.length === 0 ? (
+                <p className="panel__empty">No unanswered or low-confidence questions in this session yet.</p>
+              ) : (
+                <div className="activity-list">
+                  {data.insights.gaps.map((item) => (
+                    <div className="activity-row" key={item.question}>
+                      <span className="activity-row__dot activity-row__dot--miss" aria-hidden="true" />
+                      <div>
+                        <div className="activity-row__question">{item.question}</div>
+                        <div className="activity-row__meta">
+                          Asked {item.count} time{item.count === 1 ? '' : 's'} · no strong source in the knowledge base
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section className="panel" data-reveal>
               <div className="panel__head">
                 <div>
                   <h2>How the AI pipeline works</h2>

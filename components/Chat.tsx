@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 
 export interface Source {
   id: number;
@@ -25,6 +26,9 @@ interface Message {
   followUps?: string[];
   latencyMs?: number;
   grounded?: boolean;
+  nextSteps?: string[];
+  owner?: string;
+  updated?: string;
   error?: boolean;
   feedback?: 'up' | 'down' | null;
 }
@@ -140,6 +144,9 @@ function Chat() {
           followUps: data.followUps,
           latencyMs: data.latencyMs,
           grounded: data.grounded,
+          nextSteps: data.nextSteps,
+          owner: data.owner,
+          updated: data.updated,
           feedback: null,
         },
       ]);
@@ -246,23 +253,25 @@ function Chat() {
       <div className="chat" ref={chatRef} aria-live="polite">
         {messages.length === 0 && (
           <div className="hero">
-            <div className="hero__badge">
+            <div className="hero__badge" data-reveal="fade">
               <span className="hero__badge-dot" aria-hidden="true" />
               Enterprise knowledge assistant
             </div>
-            <h1>Ask anything about your company.</h1>
-            <p className="hero__lead">
+            <h1 data-reveal>Ask anything about your company.</h1>
+            <p className="hero__lead" data-reveal>
               Nine company documents, one search box. Get answers in seconds and check every
               passage behind them before you act.
             </p>
 
             <div className="hero__cards">
-              {PROMPTS.map((prompt) => (
+              {PROMPTS.map((prompt, index) => (
                 <button
                   type="button"
                   key={prompt.question}
                   className="prompt-card"
                   onClick={() => ask(prompt.question)}
+                  data-reveal
+                  style={{ '--reveal-delay': `${index * 55}ms` } as CSSProperties}
                 >
                   <span className="prompt-card__label">
                     {prompt.label}
@@ -278,7 +287,7 @@ function Chat() {
               ))}
             </div>
 
-            <div className="hero__pipeline">
+            <div className="hero__pipeline" data-reveal>
               <span className="hero__pipeline-title">How answers are built</span>
               <div className="hero__steps">
                 <span>1. Rewrite query</span>
@@ -289,7 +298,7 @@ function Chat() {
               </div>
             </div>
 
-            <div className="hero__trust">
+            <div className="hero__trust" data-reveal>
               <span>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M12 3 4 6v6c0 4.5 3.4 8.2 8 9 4.6-.8 8-4.5 8-9V6l-8-3Z" />
@@ -380,6 +389,25 @@ function Chat() {
                   {typeof message.latencyMs === 'number' && (
                     <span className="message__latency">{message.latencyMs} ms</span>
                   )}
+                </div>
+              )}
+
+              {message.role === 'assistant' && !message.error && message.nextSteps && message.nextSteps.length > 0 && (
+                <div className="action-brief">
+                  <div className="action-brief__head">
+                    <span className="action-brief__title">Do this next</span>
+                    {message.owner ? (
+                      <span className="action-brief__owner">
+                        {message.owner}
+                        {message.updated ? ` · updated ${message.updated}` : ''}
+                      </span>
+                    ) : null}
+                  </div>
+                  <ol className="action-brief__list">
+                    {message.nextSteps.map((step) => (
+                      <li key={step}>{step}</li>
+                    ))}
+                  </ol>
                 </div>
               )}
 

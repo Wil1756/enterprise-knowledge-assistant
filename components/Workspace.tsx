@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Chat, { Suggestion } from './Chat';
 import SourcesView from './SourcesView';
 import InsightsView from './InsightsView';
+import Motion from './Motion';
 import type { DocumentMeta } from '@/lib/rag';
 
 export interface KnowledgeStats {
@@ -96,6 +97,7 @@ export default function Workspace({
 
   return (
     <div className="app">
+      <Motion />
       <div className="mobile-bar">
         <button
           type="button"

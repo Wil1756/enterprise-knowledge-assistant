@@ -1917,3 +1917,284 @@ textarea {
     margin-left: auto;
   }
 }
+
+/* Motion layer: SpaceX-inspired reveals and micro-interactions */
+html {
+  scroll-behavior: smooth;
+}
+
+[data-reveal] {
+  opacity: 0;
+  transform: translate3d(0, 18px, 0);
+}
+
+[data-reveal='fade'] {
+  transform: none;
+}
+
+[data-reveal='scale'] {
+  transform: scale(0.96);
+}
+
+[data-reveal].is-revealed {
+  opacity: 1;
+  transform: none;
+  animation: reveal-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: var(--reveal-delay, 0ms);
+}
+
+[data-reveal='fade'].is-revealed {
+  animation-name: reveal-fade;
+}
+
+[data-reveal='scale'].is-revealed {
+  animation-name: reveal-scale;
+}
+
+@keyframes reveal-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes reveal-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes reveal-scale {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes view-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes message-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes chip-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.page,
+.view-panel {
+  animation: view-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.message {
+  animation: message-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.source-list,
+.follow-ups,
+.summary-card {
+  animation: message-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.prompt-card {
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.25s ease,
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.doc-card,
+.stat-card,
+.pipeline__step,
+.hit-card,
+.source-item,
+.suggestion,
+.source-chip,
+.follow-up,
+.tool-button,
+.filter-chip,
+.btn-primary,
+.topbar__action,
+.send,
+.nav__item {
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease,
+    box-shadow 0.25s ease,
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.prompt-card__arrow,
+.follow-up svg,
+.suggestion svg,
+.source-chip svg {
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.prompt-card:hover,
+.doc-card:hover,
+.hit-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 16px 36px -20px rgb(15 23 42 / 0.4);
+}
+
+.prompt-card:hover .prompt-card__arrow,
+.follow-up:hover svg,
+.suggestion:hover svg,
+.source-chip:hover svg {
+  transform: translateX(4px);
+}
+
+.stat-card:hover,
+.pipeline__step:hover {
+  transform: translateY(-2px);
+}
+
+.source-chip:hover,
+.follow-up:hover,
+.tool-button:hover,
+.filter-chip:hover,
+.suggestion:hover {
+  transform: translateY(-1px);
+}
+
+.btn-primary:hover,
+.send:hover:not(:disabled),
+.topbar__action:hover {
+  transform: translateY(-1px);
+}
+
+.tool-button:active,
+.send:active:not(:disabled),
+.btn-primary:active,
+.source-chip:active,
+.follow-up:active {
+  transform: translateY(0) scale(0.97);
+}
+
+.source-item:hover {
+  padding-left: 0.15rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  [data-reveal] {
+    opacity: 1 !important;
+    transform: none !important;
+    animation: none !important;
+  }
+
+  .page,
+  .view-panel,
+  .message,
+  .source-list,
+  .follow-ups,
+  .summary-card {
+    animation: none !important;
+  }
+
+  .prompt-card:hover,
+  .doc-card:hover,
+  .hit-card:hover,
+  .stat-card:hover,
+  .pipeline__step:hover,
+  .source-chip:hover,
+  .follow-up:hover,
+  .tool-button:hover,
+  .filter-chip:hover,
+  .suggestion:hover,
+  .btn-primary:hover,
+  .send:hover,
+  .topbar__action:hover,
+  .source-item:hover {
+    transform: none;
+    padding-left: 0;
+  }
+}
+
+/* Action brief: turns a cited answer into a short to-do list */
+.action-brief {
+  margin-top: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 12px;
+  background: var(--surface);
+  animation: reveal-up 0.35s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.action-brief__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-bottom: 8px;
+}
+
+.action-brief__title {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.action-brief__owner {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.action-brief__list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.action-brief__list li::marker {
+  color: var(--accent);
+  font-weight: 700;
+}
