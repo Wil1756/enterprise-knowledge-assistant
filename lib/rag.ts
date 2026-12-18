@@ -1,213 +1,516 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+export interface DocumentMeta {
+  id: string;
+  title: string;
+  category: string;
+  owner: string;
+  updated: string;
+  filename: string;
+  sections: string[];
+  chunkCount: number;
+  wordCount: number;
+}
+
 export interface Chunk {
   id: number;
+  docId: string;
+  docTitle: string;
+  docCategory: string;
   section: string;
   text: string;
+  chunkIndex: number;
 }
 
 export interface Source {
   id: number;
+  citation: number;
+  docId: string;
+  docTitle: string;
+  docCategory: string;
   section: string;
   text: string;
   score: number;
+  relevance: number;
 }
 
 export interface RagResult {
   answer: string;
   sources: Source[];
   mode: 'llm' | 'retrieval';
+  confidence: 'high' | 'medium' | 'low';
+  confidenceScore: number;
+  followUps: string[];
+  latencyMs: number;
+  grounded: boolean;
 }
 
-const DATA_PATH = path.join(process.cwd(), 'Data', 'data.txt');
+export interface SearchHit {
+  chunkId: number;
+  docId: string;
+  docTitle: string;
+  docCategory: string;
+  section: string;
+  text: string;
+  score: number;
+}
 
+export interface AnalyticsEvent {
+  question: string;
+  answered: boolean;
+  confidence: string;
+  mode: string;
+  latencyMs: number;
+  topDoc: string | null;
+  at: number;
+}
+
+const DOCS_PATH = path.join(process.cwd(), 'Data', 'documents');
+const LEGACY_PATH = path.join(process.cwd(), 'Data', 'data.txt');
+
+let cachedDocs: DocumentMeta[] | null = null;
 let cachedChunks: Chunk[] | null = null;
+let cachedIndex: ReturnType<typeof buildIndex> | null = null;
 
-/** Split the handbook into small, overlapping chunks. */
-export function loadChunks(): Chunk[] {
-  if (cachedChunks) return cachedChunks;
+const analytics: AnalyticsEvent[] = [];
+const feedback = { helpful: 0, notHelpful: 0 };
 
-  const raw = fs.readFileSync(DATA_PATH, 'utf8');
-  const sections = raw
-    .split(/\n\s*\n/)
-    .map((block) => block.trim())
-    .filter(Boolean);
+/** Parse a markdown-like document with `# title`, `@key: value`, and `## sections`. */
+function parseDocument(raw: string, filename: string): { meta: DocumentMeta; blocks: { section: string; text: string }[] } {
+  const lines = raw.replace(/\r\n/g, '\n').split('\n');
+  let title = filename.replace(/\.txt$/, '');
+  const meta: Record<string, string> = {};
+  const blocks: { section: string; text: string }[] = [];
+  let section: string | null = null;
+  let buffer: string[] = [];
 
-  const chunks: Chunk[] = [];
-  let currentSection = 'Company Handbook';
+  const flush = () => {
+    if (section === null) return;
+    const text = buffer
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (text) blocks.push({ section, text });
+    buffer = [];
+  };
 
-  for (const block of sections) {
-    const lines = block.split('\n').map((line) => line.trim()).filter(Boolean);
-    // A short single line is a section heading.
-    if (lines.length === 1 && lines[0].length < 40) {
-      currentSection = lines[0];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+
+    if (trimmed.startsWith('# ')) {
+      title = trimmed.slice(2).trim();
       continue;
     }
 
-    // A short first line followed by body text is also a section heading.
-    if (lines.length > 1 && lines[0].length < 40) {
-      currentSection = lines[0];
-      lines.shift();
-    }
-
-    const text = lines.join(' ');
-    const maxChunkSize = 240;
-
-    if (text.length <= maxChunkSize) {
-      chunks.push({ id: chunks.length, section: currentSection, text });
+    if (trimmed.startsWith('@')) {
+      const match = trimmed.match(/^@([a-zA-Z]+):\s*(.+)$/);
+      if (match) meta[match[1].toLowerCase()] = match[2].trim();
       continue;
     }
 
-    // Long paragraphs: group whole sentences so chunks never cut a word in half.
-    const sentences = text.split(/(?<=[.!?])\s+/).filter(Boolean);
-    let buffer = '';
-    for (const sentence of sentences) {
-      if (buffer && (buffer + ' ' + sentence).length > maxChunkSize) {
-        chunks.push({ id: chunks.length, section: currentSection, text: buffer });
-        buffer = sentence;
-      } else {
-        buffer = buffer ? `${buffer} ${sentence}` : sentence;
-      }
+    if (trimmed.startsWith('## ')) {
+      flush();
+      section = trimmed.slice(3).trim();
+      continue;
     }
-    if (buffer) {
-      chunks.push({ id: chunks.length, section: currentSection, text: buffer });
+
+    if (section === null) {
+      section = 'Overview';
+    }
+    buffer.push(trimmed);
+  }
+  flush();
+
+  const id = filename.replace(/\.txt$/, '');
+  const words = blocks.reduce((sum, block) => sum + block.text.split(/\s+/).length, 0);
+
+  return {
+    meta: {
+      id,
+      title,
+      category: meta.category || 'General',
+      owner: meta.owner || 'Knowledge Team',
+      updated: meta.updated || '',
+      filename,
+      sections: blocks.map((block) => block.section),
+      chunkCount: 0,
+      wordCount: words,
+    },
+    blocks,
+  };
+}
+
+/** Split long section text into sentence-safe chunks of about 280 characters. */
+function splitSection(text: string, maxSize = 280): string[] {
+  if (text.length <= maxSize) return [text];
+
+  const sentences = text.split(/(?<=[.!?])\s+/).filter(Boolean);
+  const chunks: string[] = [];
+  let buffer = '';
+
+  for (const sentence of sentences) {
+    if (buffer && (buffer + ' ' + sentence).length > maxSize) {
+      chunks.push(buffer);
+      buffer = sentence;
+    } else {
+      buffer = buffer ? `${buffer} ${sentence}` : sentence;
     }
   }
-
-  cachedChunks = chunks;
+  if (buffer) chunks.push(buffer);
   return chunks;
 }
 
+function loadAll(): { docs: DocumentMeta[]; chunks: Chunk[] } {
+  if (cachedDocs && cachedChunks) return { docs: cachedDocs, chunks: cachedChunks };
+
+  const docs: DocumentMeta[] = [];
+  const chunks: Chunk[] = [];
+  const sources: { filename: string; raw: string }[] = [];
+
+  if (fs.existsSync(DOCS_PATH)) {
+    for (const filename of fs.readdirSync(DOCS_PATH).filter((name) => name.endsWith('.txt')).sort()) {
+      sources.push({ filename, raw: fs.readFileSync(path.join(DOCS_PATH, filename), 'utf8') });
+    }
+  }
+
+  // Keep the original handbook as a fallback when the documents folder is absent.
+  if (sources.length === 0 && fs.existsSync(LEGACY_PATH)) {
+    sources.push({ filename: 'data.txt', raw: fs.readFileSync(LEGACY_PATH, 'utf8') });
+  }
+
+  for (const { filename, raw } of sources) {
+    const { meta, blocks } = parseDocument(raw, filename);
+    let count = 0;
+
+    for (const block of blocks) {
+      const parts = splitSection(block.text);
+      parts.forEach((part, chunkIndex) => {
+        chunks.push({
+          id: chunks.length,
+          docId: meta.id,
+          docTitle: meta.title,
+          docCategory: meta.category,
+          section: block.section,
+          text: part,
+          chunkIndex,
+        });
+        count += 1;
+      });
+    }
+
+    meta.chunkCount = count;
+    docs.push(meta);
+  }
+
+  cachedDocs = docs;
+  cachedChunks = chunks;
+  cachedIndex = null;
+  return { docs, chunks };
+}
+
+export function loadChunks(): Chunk[] {
+  return loadAll().chunks;
+}
+
+export function loadDocuments(): DocumentMeta[] {
+  return loadAll().docs;
+}
+
+export function getDocument(docId: string): { meta: DocumentMeta; chunks: Chunk[] } | null {
+  const { docs, chunks } = loadAll();
+  const meta = docs.find((doc) => doc.id === docId);
+  if (!meta) return null;
+  return { meta, chunks: chunks.filter((chunk) => chunk.docId === docId) };
+}
+
 const STOP_WORDS = new Set([
-  'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'can', 'do', 'does', 'for',
-  'from', 'how', 'i', 'in', 'is', 'it', 'my', 'of', 'on', 'or', 'our', 'the',
-  'their', 'this', 'to', 'we', 'what', 'when', 'where', 'which', 'who', 'why',
-  'will', 'with', 'you', 'your',
+  'a', 'an', 'and', 'are', 'as', 'at', 'be', 'been', 'by', 'can', 'could', 'do', 'does',
+  'for', 'from', 'get', 'got', 'has', 'have', 'how', 'i', 'if', 'in', 'into', 'is', 'it',
+  'its', 'many', 'me', 'my', 'of', 'on', 'or', 'our', 'much', 'should', 'tell', 'that',
+  'the', 'their', 'them', 'then', 'there', 'these', 'they', 'this', 'to', 'us', 'was',
+  'we', 'were', 'what', 'when', 'where', 'which', 'who', 'why', 'will', 'with', 'would',
+  'you', 'your', 'about', 'after', 'before', 'all', 'any', 'also', 'more', 'most', 'not',
 ]);
 
-function tokenize(text: string): string[] {
-  return text
+/** Group synonyms so a question matches the words used in the documents. */
+const SYNONYM_GROUPS: string[][] = [
+  ['leave', 'vacation', 'pto', 'holiday', 'holidays', 'time', 'off'],
+  ['remote', 'wfh', 'home', 'telework', 'hybrid'],
+  ['wifi', 'internet', 'network', 'connectivity', 'bandwidth'],
+  ['salary', 'pay', 'wage', 'raise', 'compensation', 'band', 'bands'],
+  ['expense', 'expenses', 'reimbursement', 'reimburse', 'claim', 'receipts', 'receipt'],
+  ['refund', 'refunds', 'money', 'back'],
+  ['security', 'secure', 'password', 'passwords', 'mfa', 'authentication', 'phishing'],
+  ['ai', 'artificial', 'intelligence', 'llm', 'chatgpt', 'copilot', 'assistant', 'model'],
+  ['laptop', 'computer', 'device', 'devices', 'hardware', 'machine'],
+  ['travel', 'trip', 'flight', 'flights', 'airfare', 'hotel', 'accommodation'],
+  ['maternity', 'paternity', 'parental', 'baby', 'parent'],
+  ['sick', 'illness', 'medical', 'doctor'],
+  ['generator', 'power', 'blackout', 'outage', 'inverter', 'electricity'],
+  ['transport', 'ride', 'driver', 'vehicle', 'car', 'taxi', 'mileage'],
+  ['deploy', 'deployment', 'release', 'releases', 'ship', 'rollback'],
+  ['incident', 'outage', 'sev1', 'sev2', 'on-call'],
+  ['review', 'reviews', 'pull', 'request', 'merge', 'approval'],
+  ['test', 'tests', 'testing', 'coverage'],
+  ['backup', 'backups', 'restore'],
+  ['training', 'learning', 'course', 'courses', 'certification', 'budget'],
+  ['vendor', 'supplier', 'suppliers', 'procurement', 'purchase'],
+  ['office', 'offices', 'location', 'locations', 'kampala'],
+  ['nssf', 'paye', 'tax', 'statutory', 'payslip'],
+  ['privacy', 'data', 'personal', 'gdpr', 'deletion'],
+  ['bonus', 'referral', 'reward'],
+  ['onboarding', 'induction', 'new', 'joiner'],
+  ['probation', 'confirmation'],
+  ['grievance', 'complaint', 'harassment', 'ethics'],
+  ['launch', 'go-live', 'ship', 'release'],
+  ['csat', 'satisfaction', 'survey', 'feedback'],
+];
+
+const SYNONYMS = new Map<string, string[]>();
+for (const group of SYNONYM_GROUPS) {
+  for (const word of group) {
+    const merged = new Set<string>(group);
+    for (const extra of SYNONYMS.get(word) ?? []) merged.add(extra);
+    SYNONYMS.set(word, Array.from(merged));
+  }
+}
+
+function normalizeToken(token: string): string {
+  let value = token.toLowerCase();
+  if (value.length > 4 && value.endsWith('ies')) value = `${value.slice(0, -3)}y`;
+  else if (value.length > 3 && value.endsWith('s') && !value.endsWith('ss')) value = value.slice(0, -1);
+  if (value.length > 5 && value.endsWith('ing')) value = value.slice(0, -3);
+  return value;
+}
+
+function tokenize(text: string, expand = false): string[] {
+  const base = text
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, ' ')
     .split(/\s+/)
-    .filter((token) => token.length > 1 && !STOP_WORDS.has(token));
+    .filter((token) => token.length > 1 && !STOP_WORDS.has(token))
+    .map(normalizeToken);
+
+  if (!expand) return base;
+
+  const expanded = new Set<string>();
+  for (const token of base) {
+    expanded.add(token);
+    for (const synonym of SYNONYMS.get(token) ?? []) expanded.add(normalizeToken(synonym));
+  }
+  return Array.from(expanded);
 }
 
-/** Simple TF-IDF index built at request time over a small corpus. */
-function buildIndex(chunks: Chunk[]) {
-  const docs = chunks.map((chunk) => tokenize(`${chunk.section} ${chunk.text}`));
-  const df = new Map<string, number>();
+const BM25_K1 = 1.5;
+const BM25_B = 0.75;
 
-  for (const tokens of docs) {
-    for (const token of new Set(tokens)) {
-      df.set(token, (df.get(token) ?? 0) + 1);
-    }
-  }
+interface Index {
+  docs: { tokens: string[]; titleTokens: string[]; sectionTokens: string[]; length: number }[];
+  df: Map<string, number>;
+  avgLength: number;
+}
 
-  const idf = (token: string) =>
-    Math.log((chunks.length + 1) / ((df.get(token) ?? 0) + 1)) + 1;
-
-  const vectors = docs.map((tokens) => {
-    const tf = new Map<string, number>();
-    for (const token of tokens) {
-      tf.set(token, (tf.get(token) ?? 0) + 1);
-    }
-    const vector = new Map<string, number>();
-    let norm = 0;
-    for (const [token, count] of tf) {
-      const weight = (count / tokens.length) * idf(token);
-      vector.set(token, weight);
-      norm += weight * weight;
-    }
-    return { vector, norm: Math.sqrt(norm) || 1 };
+/** BM25 index built once over every chunk. Field boosts reward document and section titles. */
+function buildIndex(chunks: Chunk[]): Index {
+  const docs = chunks.map((chunk) => {
+    const tokens = tokenize(`${chunk.docTitle} ${chunk.section} ${chunk.text}`);
+    return {
+      tokens,
+      titleTokens: tokenize(`${chunk.docTitle} ${chunk.docCategory}`),
+      sectionTokens: tokenize(chunk.section),
+      length: tokens.length,
+    };
   });
 
-  return { vectors, idf };
-}
-
-function cosine(query: Map<string, number>, queryNorm: number, doc: Map<string, number>, docNorm: number) {
-  let dot = 0;
-  for (const [token, weight] of query) {
-    const other = doc.get(token);
-    if (other) dot += weight * other;
+  const df = new Map<string, number>();
+  for (const doc of docs) {
+    for (const token of new Set(doc.tokens)) df.set(token, (df.get(token) ?? 0) + 1);
   }
-  return dot / (queryNorm * docNorm);
+
+  const avgLength = docs.reduce((sum, doc) => sum + doc.length, 0) / (docs.length || 1);
+  return { docs, df, avgLength };
 }
 
-export function retrieve(question: string, k = 2): Source[] {
-  const chunks = loadChunks();
-  const { vectors, idf } = buildIndex(chunks);
+function getIndex(): { chunks: Chunk[]; index: Index } {
+  const { chunks } = loadAll();
+  if (!cachedIndex) cachedIndex = buildIndex(chunks);
+  return { chunks, index: cachedIndex };
+}
 
-  const queryTokens = tokenize(question);
-  if (queryTokens.length === 0) return [];
+function bm25(queryTokens: string[], chunk: Chunk, index: Index, position: number): number {
+  const doc = index.docs[position];
+  if (!doc) return 0;
 
   const tf = new Map<string, number>();
+  for (const token of doc.tokens) tf.set(token, (tf.get(token) ?? 0) + 1);
+  const titleSet = new Set(doc.titleTokens);
+  const sectionSet = new Set(doc.sectionTokens);
+
+  let score = 0;
   for (const token of queryTokens) {
-    tf.set(token, (tf.get(token) ?? 0) + 1);
+    const freq = tf.get(token) ?? 0;
+    const df = index.df.get(token) ?? 0;
+    if (df === 0) continue;
+
+    const idf = Math.log(1 + (index.docs.length - df + 0.5) / (df + 0.5));
+    const denom = freq + BM25_K1 * (1 - BM25_B + BM25_B * (doc.length / (index.avgLength || 1)));
+    let part = idf * ((freq * (BM25_K1 + 1)) / (denom || 1));
+
+    if (titleSet.has(token)) part *= 1.25;
+    if (sectionSet.has(token)) part *= 1.9;
+    score += part;
   }
-  const queryVector = new Map<string, number>();
-  let norm = 0;
-  for (const [token, count] of tf) {
-    const weight = (count / queryTokens.length) * idf(token);
-    queryVector.set(token, weight);
-    norm += weight * weight;
+
+  // Phrase boost: section name words appear together in the question.
+  const sectionWords = doc.sectionTokens;
+  if (sectionWords.length > 0 && sectionWords.every((word) => queryTokens.includes(word))) {
+    score += 1.5;
   }
-  const queryNorm = Math.sqrt(norm) || 1;
+
+  return score;
+}
+
+const NO_ANSWER = "I couldn't find that in the knowledge base. Try rephrasing, or ask about a document in the Sources tab.";
+
+export function retrieve(question: string, k = 3): Source[] {
+  const { chunks, index } = getIndex();
+  const baseTokens = tokenize(question);
+  if (baseTokens.length === 0) return [];
+
+  // Weight original words higher than synonym expansions.
+  const expanded = tokenize(question, true);
+  const queryTokens = [...baseTokens, ...expanded.filter((token) => !baseTokens.includes(token))];
 
   const scored = chunks
-    .map((chunk, index) => ({
+    .map((chunk, position) => ({
       chunk,
-      score: cosine(queryVector, queryNorm, vectors[index].vector, vectors[index].norm),
+      raw: bm25(queryTokens, chunk, index, position),
     }))
-    .filter((item) => item.score > 0.05)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, k);
+    .filter((item) => item.raw > 1.2)
+    .sort((a, b) => b.raw - a.raw);
 
-  return scored.map(({ chunk, score }) => ({
-    id: chunk.id,
-    section: chunk.section,
-    text: chunk.text,
-    score: Math.round(score * 100) / 100,
+  if (scored.length === 0) return [];
+
+  const topRaw = scored[0].raw;
+  const top = scored.slice(0, k).map((item, position) => ({
+    id: item.chunk.id,
+    citation: position + 1,
+    docId: item.chunk.docId,
+    docTitle: item.chunk.docTitle,
+    docCategory: item.chunk.docCategory,
+    section: item.chunk.section,
+    text: item.chunk.text,
+    score: Math.round(item.raw * 100) / 100,
+    relevance: Math.round((item.raw / topRaw) * 100) / 100,
   }));
+
+  return top;
 }
 
 /** Pick the sentences that best match the question from the retrieved chunks. */
-function extractAnswer(question: string, sources: Source[]): string {
-  if (sources.length === 0) {
-    return "I don't know. The company handbook does not cover that.";
+function extractAnswer(question: string, sources: Source[]): { answer: string; grounded: boolean } {
+  if (sources.length === 0) return { answer: NO_ANSWER, grounded: false };
+
+  const queryTokens = new Set(tokenize(question, true));
+
+  const candidates = sources.flatMap((source) =>
+    source.text
+      .split(/(?<=[.!?])\s+/)
+      .map((sentence) => sentence.trim())
+      .filter(Boolean)
+      .map((sentence) => {
+        const tokens = tokenize(sentence, true);
+        const overlap = tokens.filter((token) => queryTokens.has(token)).length;
+        return { sentence, source, overlap };
+      })
+  );
+
+  // Short focused passages can be returned whole.
+  if (sources[0].text.length <= 220 && sources.length === 1) {
+    return { answer: `${sources[0].text} [${sources[0].citation}]`, grounded: true };
   }
 
-  // Short passages are already focused: return them whole.
-  if (sources[0].text.length <= 220) {
-    return `${sources[0].text} [${sources[0].id + 1}]`;
-  }
-
-  const queryTokens = new Set(tokenize(question));
-  const sentences = sources
-    .flatMap((source) =>
-      source.text
-        .split(/(?<=[.!?])\s+/)
-        .map((sentence) => sentence.trim())
-        .filter(Boolean)
-        .map((sentence) => ({ sentence, source }))
-    )
-    .map((item) => {
-      const tokens = tokenize(item.sentence);
-      const overlap = tokens.filter((token) => queryTokens.has(token)).length;
-      return { ...item, overlap };
-    })
+  const relevant = candidates
     .filter((item) => item.overlap > 0)
-    .sort((a, b) => b.overlap - a.overlap)
+    .sort((a, b) => b.overlap - a.overlap || a.source.citation - b.source.citation)
     .slice(0, 3);
 
-  if (sentences.length === 0) {
-    return `${sources[0].text} [${sources[0].id + 1}]`;
+  if (relevant.length === 0) {
+    return { answer: `${sources[0].text} [${sources[0].citation}]`, grounded: true };
   }
 
-  return sentences
-    .map(({ sentence, source }) => `${sentence} [${source.id + 1}]`)
+  // Keep sentences in source order so the answer reads naturally.
+  relevant.sort((a, b) => a.source.citation - b.source.citation);
+  const seen = new Set<string>();
+  const answer = relevant
+    .filter((item) => {
+      if (seen.has(item.sentence)) return false;
+      seen.add(item.sentence);
+      return true;
+    })
+    .map((item) => `${item.sentence} [${item.source.citation}]`)
     .join(' ');
+
+  return { answer, grounded: true };
+}
+
+function buildFollowUps(sources: Source[], question: string): string[] {
+  if (sources.length === 0) {
+    return [
+      'What is the annual leave policy?',
+      'How do I report a security incident?',
+      'What is the travel per diem?',
+    ];
+  }
+
+  const { docs } = loadAll();
+  const top = sources[0];
+  const doc = docs.find((item) => item.id === top.docId);
+  const asked = question.toLowerCase();
+  const picks: string[] = [];
+
+  if (doc) {
+    for (const section of doc.sections) {
+      if (picks.length >= 3) break;
+      if (section.toLowerCase() === top.section.toLowerCase()) continue;
+      const candidate = `What does the policy say about ${section.toLowerCase()}?`;
+      if (!asked.includes(section.toLowerCase())) picks.push(candidate);
+    }
+  }
+
+  const crossDoc: Record<string, string> = {
+    'company-handbook': 'Can I work remotely on Fridays?',
+    'hr-benefits': 'How does the learning budget work?',
+    'engineering-standards': 'What is the code review process?',
+    'security-policy': 'How do I report a security incident?',
+    'it-support': 'How do I get a new laptop?',
+    'finance-procurement': 'What are the travel approval limits?',
+    'product-playbook': 'What is on the launch checklist?',
+    'customer-support': 'What are the refund rules?',
+    'uganda-operations': 'How does the power backup work in offices?',
+  };
+
+  for (const source of sources) {
+    const hint = crossDoc[source.docId];
+    if (hint && !picks.includes(hint) && !asked.includes(hint.toLowerCase().slice(0, 20))) {
+      picks.push(hint);
+    }
+  }
+
+  return picks.slice(0, 3);
+}
+
+function confidenceFrom(sources: Source[]): { label: 'high' | 'medium' | 'low'; score: number } {
+  if (sources.length === 0) return { label: 'low', score: 0 };
+  const top = sources[0];
+  const raw = top.score;
+  const label = raw >= 8 ? 'high' : raw >= 4 ? 'medium' : 'low';
+  const score = Math.max(0.1, Math.min(0.99, raw / 14));
+  return { label, score: Math.round(score * 100) / 100 };
 }
 
 async function askLlm(question: string, sources: Source[]): Promise<string | null> {
@@ -215,7 +518,7 @@ async function askLlm(question: string, sources: Source[]): Promise<string | nul
   if (!apiKey) return null;
 
   const context = sources
-    .map((source) => `[${source.id + 1}] (${source.section}) ${source.text}`)
+    .map((source) => `[${source.citation}] (${source.docTitle} — ${source.section}) ${source.text}`)
     .join('\n\n');
 
   try {
@@ -232,7 +535,7 @@ async function askLlm(question: string, sources: Source[]): Promise<string | nul
           {
             role: 'system',
             content:
-              'Answer the question using ONLY the provided context. Cite sources with [n]. If the answer is not in the context, reply exactly: I don\'t know.',
+              "Answer the question using ONLY the provided context. Cite sources with [n]. If the answer is not in the context, reply exactly: I couldn't find that in the knowledge base.",
           },
           {
             role: 'user',
@@ -252,12 +555,184 @@ async function askLlm(question: string, sources: Source[]): Promise<string | nul
 }
 
 export async function answerQuestion(question: string): Promise<RagResult> {
-  const sources = retrieve(question, 2);
+  const started = Date.now();
+  const sources = retrieve(question, 3);
   const llmAnswer = await askLlm(question, sources);
+  const confidence = confidenceFrom(sources);
+
+  let answer: string;
+  let mode: RagResult['mode'];
+  let grounded = sources.length > 0;
 
   if (llmAnswer) {
-    return { answer: llmAnswer, sources, mode: 'llm' };
+    answer = llmAnswer;
+    mode = 'llm';
+    grounded = !/couldn't find|don't know/i.test(llmAnswer);
+  } else {
+    const extracted = extractAnswer(question, sources);
+    answer = extracted.answer;
+    grounded = extracted.grounded;
+    mode = 'retrieval';
   }
 
-  return { answer: extractAnswer(question, sources), sources, mode: 'retrieval' };
+  const latencyMs = Date.now() - started;
+
+  analytics.push({
+    question,
+    answered: grounded,
+    confidence: confidence.label,
+    mode,
+    latencyMs,
+    topDoc: sources[0]?.docTitle ?? null,
+    at: Date.now(),
+  });
+  if (analytics.length > 200) analytics.shift();
+
+  return {
+    answer,
+    sources,
+    mode,
+    confidence: confidence.label,
+    confidenceScore: confidence.score,
+    followUps: buildFollowUps(sources, question),
+    latencyMs,
+    grounded,
+  };
+}
+
+export function searchKnowledge(query: string, limit = 8): SearchHit[] {
+  const { chunks, index } = getIndex();
+  const tokens = tokenize(query, true);
+  if (tokens.length === 0) return [];
+
+  return chunks
+    .map((chunk, position) => ({ chunk, raw: bm25(tokens, chunk, index, position) }))
+    .filter((item) => item.raw > 0.6)
+    .sort((a, b) => b.raw - a.raw)
+    .slice(0, limit)
+    .map((item) => ({
+      chunkId: item.chunk.id,
+      docId: item.chunk.docId,
+      docTitle: item.chunk.docTitle,
+      docCategory: item.chunk.docCategory,
+      section: item.chunk.section,
+      text: item.chunk.text,
+      score: Math.round(item.raw * 100) / 100,
+    }));
+}
+
+/** Extractive summary: first sentence of each section, capped to max bullets. */
+export function summarizeDocument(docId: string, maxBullets = 8): { docTitle: string; bullets: string[] } | null {
+  const doc = getDocument(docId);
+  if (!doc) return null;
+
+  const bullets: string[] = [];
+  for (const chunk of doc.chunks) {
+    if (chunk.chunkIndex !== 0) continue;
+    if (bullets.length >= maxBullets) break;
+    const first = chunk.text.split(/(?<=[.!?])\s+/)[0] || chunk.text;
+    bullets.push(`${chunk.section}: ${first}`);
+  }
+
+  return { docTitle: doc.meta.title, bullets };
+}
+
+export function getStats() {
+  const { docs, chunks } = loadAll();
+  const categories = Array.from(new Set(docs.map((doc) => doc.category))).sort();
+  return {
+    documents: docs.length,
+    chunks: chunks.length,
+    categories,
+    words: docs.reduce((sum, doc) => sum + doc.wordCount, 0),
+    updated: docs.map((doc) => doc.updated).filter(Boolean).sort().at(-1) ?? '',
+  };
+}
+
+const GOLDEN_SET: { question: string; docId: string; mustInclude: string[] }[] = [
+  { question: 'What is the hybrid work schedule?', docId: 'company-handbook', mustInclude: ['tuesday'] },
+  { question: 'How many days of annual leave do I get?', docId: 'company-handbook', mustInclude: ['30'] },
+  { question: 'What technology do backend services use?', docId: 'engineering-standards', mustInclude: ['python'] },
+  { question: 'How much is the learning budget?', docId: 'hr-benefits', mustInclude: ['3,000,000'] },
+  { question: 'How long is maternity leave?', docId: 'hr-benefits', mustInclude: ['120'] },
+  { question: 'What is the minimum test coverage?', docId: 'engineering-standards', mustInclude: ['80'] },
+  { question: 'How fast must I report a security incident?', docId: 'security-policy', mustInclude: ['hour'] },
+  { question: 'Can I paste customer data into external AI tools?', docId: 'security-policy', mustInclude: ['no', 'not'] },
+  { question: 'What is the domestic travel per diem?', docId: 'finance-procurement', mustInclude: ['120,000'] },
+  { question: 'What is the support response time for email?', docId: 'customer-support', mustInclude: ['4'] },
+  { question: 'How often are performance reviews?', docId: 'hr-benefits', mustInclude: ['june', 'december'] },
+  { question: 'What is the NSSF employer contribution?', docId: 'uganda-operations', mustInclude: ['10'] },
+  { question: 'How do I report a technical issue?', docId: 'it-support', mustInclude: ['portal'] },
+  { question: 'What is the launch checklist?', docId: 'product-playbook', mustInclude: ['rollback'] },
+  { question: 'How long are sprints?', docId: 'product-playbook', mustInclude: ['2', 'two'] },
+];
+
+export function evaluate() {
+  let passed = 0;
+  const rows = GOLDEN_SET.map((item) => {
+    const sources = retrieve(item.question, 3);
+    const { answer, grounded } = extractAnswer(item.question, sources);
+    const lower = answer.toLowerCase();
+    const docHit = sources.some((source) => source.docId === item.docId);
+    const keywordHit = item.mustInclude.some((word) => lower.includes(word));
+    const ok = grounded && docHit && keywordHit;
+    if (ok) passed += 1;
+    return {
+      question: item.question,
+      expectedDoc: item.docId,
+      retrievedDoc: sources[0]?.docId ?? null,
+      citation: sources[0]?.citation ?? null,
+      passed: ok,
+    };
+  });
+
+  return {
+    total: rows.length,
+    passed,
+    accuracy: Math.round((passed / rows.length) * 100),
+    rows,
+  };
+}
+
+export function getInsights() {
+  const total = analytics.length;
+  const answered = analytics.filter((event) => event.answered).length;
+  const avgLatency = total
+    ? Math.round(analytics.reduce((sum, event) => sum + event.latencyMs, 0) / total)
+    : 0;
+  const counts = new Map<string, number>();
+  for (const event of analytics) {
+    const key = event.question.toLowerCase().trim();
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const topQuestions = Array.from(counts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([question, count]) => ({ question, count }));
+
+  const docCounts = new Map<string, number>();
+  for (const event of analytics) {
+    if (event.topDoc) docCounts.set(event.topDoc, (docCounts.get(event.topDoc) ?? 0) + 1);
+  }
+  const topDocs = Array.from(docCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([title, count]) => ({ title, count }));
+
+  return {
+    totalQuestions: total,
+    answered,
+    coverage: total ? Math.round((answered / total) * 100) : 0,
+    avgLatencyMs: avgLatency,
+    recent: analytics.slice(-8).reverse(),
+    topQuestions,
+    topDocs,
+    feedback,
+  };
+}
+
+export function recordFeedback(helpful: boolean) {
+  if (helpful) feedback.helpful += 1;
+  else feedback.notHelpful += 1;
+  return feedback;
 }

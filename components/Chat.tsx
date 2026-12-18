@@ -2,62 +2,81 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-interface Source {
+export interface Source {
   id: number;
+  citation: number;
+  docId: string;
+  docTitle: string;
+  docCategory: string;
   section: string;
   text: string;
   score: number;
+  relevance: number;
 }
 
 interface Message {
+  id: number;
   role: 'user' | 'assistant';
   content: string;
   sources?: Source[];
   mode?: 'llm' | 'retrieval';
+  confidence?: 'high' | 'medium' | 'low';
+  confidenceScore?: number;
+  followUps?: string[];
+  latencyMs?: number;
+  grounded?: boolean;
   error?: boolean;
+  feedback?: 'up' | 'down' | null;
 }
 
 const PROMPTS = [
   {
     question: 'What is the hybrid work schedule?',
     label: 'Work arrangement',
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <rect x="3" y="4" width="18" height="16" rx="3" />
-        <path d="M8 2v4M16 2v4M3 10h18" />
-      </svg>
-    ),
+    tag: 'Handbook',
   },
   {
     question: 'How many days of annual leave do I get?',
     label: 'Leave policy',
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" />
-        <circle cx="12" cy="12" r="3.5" />
-      </svg>
-    ),
+    tag: 'Handbook',
   },
   {
-    question: 'What technology do backend services use?',
-    label: 'Technology standards',
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="m8 9-4 3 4 3M16 9l4 3-4 3M13.5 6l-3 12" />
-      </svg>
-    ),
+    question: 'Can I paste customer data into external AI tools?',
+    label: 'AI & data safety',
+    tag: 'Security',
   },
   {
-    question: 'What is the transport plan?',
-    label: 'Out of scope test',
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="9" />
-        <path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01" />
-      </svg>
-    ),
+    question: 'What is the code review process?',
+    label: 'Engineering standards',
+    tag: 'Engineering',
+  },
+  {
+    question: 'What is the domestic travel per diem?',
+    label: 'Travel expenses',
+    tag: 'Finance',
+  },
+  {
+    question: 'How long is maternity leave?',
+    label: 'Parental leave',
+    tag: 'HR',
+  },
+  {
+    question: 'What is the support response time?',
+    label: 'Customer support',
+    tag: 'Support',
+  },
+  {
+    question: 'How do I report a security incident?',
+    label: 'Incident reporting',
+    tag: 'Security',
   },
 ];
+
+const CONFIDENCE_LABEL: Record<string, string> = {
+  high: 'High confidence',
+  medium: 'Medium confidence',
+  low: 'Low confidence',
+};
 
 export function Suggestion({ question }: { question: string }) {
   const ask = (value: string) => {
@@ -79,14 +98,19 @@ function Chat() {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [openSources, setOpenSources] = useState<number | null>(null);
+  const [copiedId, setCopiedId] = useState<number | null>(null);
   const chatRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const nextId = useRef(1);
 
   const ask = async (question: string) => {
     const trimmed = question.trim();
     if (!trimmed || loading) return;
 
-    setMessages((prev) => [...prev, { role: 'user', content: trimmed }]);
+    window.dispatchEvent(new CustomEvent('switch-view', { detail: 'ask' }));
+
+    const userId = nextId.current++;
+    setMessages((prev) => [...prev, { id: userId, role: 'user', content: trimmed }]);
     setInput('');
     setLoading(true);
     setOpenSources(null);
@@ -106,16 +130,24 @@ function Chat() {
       setMessages((prev) => [
         ...prev,
         {
+          id: nextId.current++,
           role: 'assistant',
           content: data.answer,
           sources: data.sources,
           mode: data.mode,
+          confidence: data.confidence,
+          confidenceScore: data.confidenceScore,
+          followUps: data.followUps,
+          latencyMs: data.latencyMs,
+          grounded: data.grounded,
+          feedback: null,
         },
       ]);
     } catch (error) {
       setMessages((prev) => [
         ...prev,
         {
+          id: nextId.current++,
           role: 'assistant',
           content: error instanceof Error ? error.message : 'Could not answer the question.',
           error: true,
@@ -136,6 +168,17 @@ function Chat() {
   });
 
   useEffect(() => {
+    const handler = () => {
+      if (loading) return;
+      setMessages([]);
+      setOpenSources(null);
+      setInput('');
+    };
+    window.addEventListener('new-chat', handler);
+    return () => window.removeEventListener('new-chat', handler);
+  }, [loading]);
+
+  useEffect(() => {
     chatRef.current?.scrollTo({ top: chatRef.current.scrollHeight, behavior: 'smooth' });
   }, [messages, loading]);
 
@@ -151,18 +194,53 @@ function Chat() {
     }
   };
 
+  const copyAnswer = async (message: Message) => {
+    try {
+      await navigator.clipboard.writeText(message.content);
+      setCopiedId(message.id);
+      window.setTimeout(() => setCopiedId(null), 1600);
+    } catch {
+      // Clipboard can be blocked by the browser. Ignore.
+    }
+  };
+
+  const sendFeedback = async (message: Message, helpful: boolean) => {
+    setMessages((prev) =>
+      prev.map((item) =>
+        item.id === message.id ? { ...item, feedback: helpful ? 'up' : 'down' } : item
+      )
+    );
+    try {
+      await fetch('/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ helpful }),
+      });
+    } catch {
+      // Feedback is best effort.
+    }
+  };
+
   return (
     <>
       <header className="topbar">
         <div className="topbar__title">
           <span className="topbar__crumb">Workspace</span>
           <span className="topbar__sep" aria-hidden="true">/</span>
-          <span>Ask the company handbook</span>
+          <span>Ask the knowledge base</span>
         </div>
         <div className="topbar__meta">
           <span className="dot" aria-hidden="true" />
           Indexed · cited answers · private
         </div>
+        {messages.length > 0 && (
+          <button type="button" className="topbar__action" onClick={() => window.dispatchEvent(new CustomEvent('new-chat'))}>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            New chat
+          </button>
+        )}
       </header>
 
       <div className="chat" ref={chatRef} aria-live="polite">
@@ -174,8 +252,8 @@ function Chat() {
             </div>
             <h1>Ask anything about your company.</h1>
             <p className="hero__lead">
-              Get answers from the handbook in seconds. Every answer shows the exact passage it
-              came from, so you can check it before you act.
+              Nine company documents, one search box. Get answers in seconds and check every
+              passage behind them before you act.
             </p>
 
             <div className="hero__cards">
@@ -186,8 +264,10 @@ function Chat() {
                   className="prompt-card"
                   onClick={() => ask(prompt.question)}
                 >
-                  <span className="prompt-card__icon">{prompt.icon}</span>
-                  <span className="prompt-card__label">{prompt.label}</span>
+                  <span className="prompt-card__label">
+                    {prompt.label}
+                    <span className="prompt-card__tag">{prompt.tag}</span>
+                  </span>
                   <span className="prompt-card__question">{prompt.question}</span>
                   <span className="prompt-card__arrow" aria-hidden="true">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -196,6 +276,17 @@ function Chat() {
                   </span>
                 </button>
               ))}
+            </div>
+
+            <div className="hero__pipeline">
+              <span className="hero__pipeline-title">How answers are built</span>
+              <div className="hero__steps">
+                <span>1. Rewrite query</span>
+                <span>2. BM25 + synonym search</span>
+                <span>3. Rank top passages</span>
+                <span>4. Extract or LLM answer</span>
+                <span>5. Cite and score</span>
+              </div>
             </div>
 
             <div className="hero__trust">
@@ -225,7 +316,7 @@ function Chat() {
         )}
 
         {messages.map((message, index) => (
-          <div key={index} className={`message message--${message.role}`}>
+          <div key={message.id} className={`message message--${message.role}`}>
             {message.role === 'assistant' && (
               <div className="message__avatar" aria-hidden="true">K</div>
             )}
@@ -237,14 +328,60 @@ function Chat() {
                     {message.mode === 'llm' ? 'AI answer' : 'Local retrieval'}
                   </span>
                 )}
+                {message.role === 'assistant' && message.confidence && (
+                  <span className={`message__confidence message__confidence--${message.confidence}`}>
+                    <span className="message__confidence-dot" aria-hidden="true" />
+                    {CONFIDENCE_LABEL[message.confidence]}
+                    {typeof message.confidenceScore === 'number'
+                      ? ` · ${Math.round(message.confidenceScore * 100)}%`
+                      : ''}
+                  </span>
+                )}
               </span>
-              <div className="message__bubble">
+              <div className={`message__bubble ${message.grounded === false ? 'message__bubble--unknown' : ''}`}>
                 {message.error ? (
                   <span className="error">{message.content}</span>
                 ) : (
                   message.content
                 )}
               </div>
+
+              {message.role === 'assistant' && !message.error && (
+                <div className="message__tools">
+                  <button type="button" className="tool-button" onClick={() => copyAnswer(message)}>
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <rect x="9" y="9" width="12" height="12" rx="2" />
+                      <path d="M5 15V5a2 2 0 0 1 2-2h10" />
+                    </svg>
+                    {copiedId === message.id ? 'Copied' : 'Copy'}
+                  </button>
+                  <button
+                    type="button"
+                    className={`tool-button ${message.feedback === 'up' ? 'tool-button--active' : ''}`}
+                    onClick={() => sendFeedback(message, true)}
+                    aria-label="Helpful answer"
+                  >
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M7 10v11H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h3Zm0 0 4-7a1.5 1.5 0 0 1 2.8.8L13 9h5.2a2 2 0 0 1 2 2.4l-1.4 7A2 2 0 0 1 16.8 20H7" />
+                    </svg>
+                    Helpful
+                  </button>
+                  <button
+                    type="button"
+                    className={`tool-button ${message.feedback === 'down' ? 'tool-button--active' : ''}`}
+                    onClick={() => sendFeedback(message, false)}
+                    aria-label="Not helpful answer"
+                  >
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M17 14V3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-3Zm0 0-4 7a1.5 1.5 0 0 1-2.8-.8L11 15H5.8a2 2 0 0 1-2-2.4l1.4-7A2 2 0 0 1 7.2 4H17" />
+                    </svg>
+                    Not helpful
+                  </button>
+                  {typeof message.latencyMs === 'number' && (
+                    <span className="message__latency">{message.latencyMs} ms</span>
+                  )}
+                </div>
+              )}
 
               {message.sources && message.sources.length > 0 && (
                 <>
@@ -257,9 +394,11 @@ function Chat() {
                         className="source-chip"
                         onClick={() => setOpenSources(openSources === index ? null : index)}
                         aria-expanded={openSources === index}
+                        title={`${source.docTitle} — ${source.section}`}
                       >
-                        <span className="source-chip__num">{source.id + 1}</span>
-                        {source.section}
+                        <span className="source-chip__num">{source.citation}</span>
+                        {source.docTitle}
+                        <span className="source-chip__section">· {source.section}</span>
                       </button>
                     ))}
                     <button
@@ -278,19 +417,43 @@ function Chat() {
                         <div className="source-card" key={source.id}>
                           <div className="source-card__head">
                             <span className="source-card__section">
-                              <span className="source-chip__num">{source.id + 1}</span>
-                              {source.section}
+                              <span className="source-chip__num">{source.citation}</span>
+                              {source.docTitle} — {source.section}
                             </span>
                             <span className="source-card__score">
-                              relevance {source.score.toFixed(2)}
+                              relevance {source.relevance.toFixed(2)}
                             </span>
                           </div>
                           <div className="source-card__text">{source.text}</div>
+                          <div className="source-card__meta">
+                            {source.docCategory} · passage #{source.id + 1} · BM25 score {source.score.toFixed(2)}
+                          </div>
                         </div>
                       ))}
                     </div>
                   )}
                 </>
+              )}
+
+              {message.followUps && message.followUps.length > 0 && (
+                <div className="follow-ups">
+                  <span className="follow-ups__label">Ask next</span>
+                  <div className="follow-ups__row">
+                    {message.followUps.map((followUp) => (
+                      <button
+                        type="button"
+                        key={followUp}
+                        className="follow-up"
+                        onClick={() => ask(followUp)}
+                      >
+                        {followUp}
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M5 12h14M13 6l6 6-6 6" />
+                        </svg>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               )}
             </div>
           </div>
@@ -325,7 +488,7 @@ function Chat() {
             value={input}
             onChange={(event) => setInput(event.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Ask a question about the handbook..."
+            placeholder="Ask a question about any company document..."
             aria-label="Ask a question"
           />
           <button
@@ -341,7 +504,7 @@ function Chat() {
           </button>
         </div>
         <p className="composer__hint">
-          Answers come only from the handbook. Press Enter to send, Shift + Enter for a new line.
+          Answers come only from indexed company documents. Press Enter to send, Shift + Enter for a new line.
         </p>
       </form>
     </>

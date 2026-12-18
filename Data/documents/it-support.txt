@@ -1,0 +1,28 @@
+# IT Support and Service Desk
+@category: IT
+@owner: IT Operations
+@updated: 2026-09-30
+
+## Contacting support
+Technical issues should be reported through the internal support portal at support.company.example. The portal creates a ticket and shows status updates. Urgent outages can also be raised in the #it-help Slack channel.
+
+## Service levels
+Priority 1 outages get a first response within 15 minutes and updates every hour. Priority 2 issues get a first response within 2 hours. Standard requests such as new software are handled within 2 business days.
+
+## Account access
+New accounts are created automatically from the HR system on the start date. Access to a new application is requested through the portal with manager approval. Former employee accounts are disabled within 1 hour of the last working day.
+
+## Laptop replacement
+Standard laptops are replaced every 3 years or sooner if repair costs exceed 50 percent of replacement value. Loan laptops are available for short-term needs from the Kampala office.
+
+## VPN and remote access
+Remote employees connect to internal systems through the company VPN with multi-factor authentication. VPN access must not be shared. If the VPN is unavailable, report it as Priority 2 unless it affects more than 10 users.
+
+## Software requests
+Approved software can be installed through the self-service app store. Software not in the app store needs security and budget approval. Free consumer tools must not process company data without approval.
+
+## Hardware failures
+Report a broken laptop or monitor through the portal and attach a photo where possible. A loan device is issued within 1 business day when spare stock is available.
+
+## Wi-Fi
+Office Wi-Fi uses the company SSO account. Guest Wi-Fi is for visitors only. Employees travel with a mobile hotspot allowance of UGX 50,000 per month when working away from the office.

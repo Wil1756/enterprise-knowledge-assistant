@@ -1,0 +1,31 @@
+# Product Playbook
+@category: Product
+@owner: Product Team
+@updated: 2026-11-28
+
+## Discovery
+Every significant initiative starts with a discovery brief. The brief states the customer problem, evidence, target segment, success metric, and non-goals. Discovery should include at least 5 customer conversations.
+
+## Roadmap planning
+Roadmaps are planned quarterly. Each quarter has one company priority, up to 3 outcomes per product team, and a list of committed and opportunistic items. Roadmaps are reviewed every 6 weeks and can change with written trade-offs.
+
+## Writing requirements
+User stories use the format "As a [role], I want [goal], so that [benefit]". Every story needs acceptance criteria. Stories over 5 points must be split before sprint planning.
+
+## Sprint rhythm
+Sprints last 2 weeks. Planning happens on Monday of week one. Demo and retro happen on Friday of week two. Backlog refinement happens every Wednesday for 45 minutes.
+
+## Launch checklist
+Before a launch, the team confirms the beta feedback, analytics events, support documentation, rollback plan, and owner. A launch needs a written go or no-go decision from product and engineering leads.
+
+## Product metrics
+The team tracks the north star metric, activation rate, weekly retention, and customer satisfaction (CSAT). Dashboards are reviewed weekly. Experiments run for at least one full week or until statistical significance is reached.
+
+## Customer feedback
+Feedback from support, sales, and research is tagged and reviewed monthly. The top 10 recurring themes are shared with the whole company. Customers who report a bug receive a reply within 2 business days.
+
+## Pricing and packaging
+Pricing changes need finance and leadership approval and a 60-day notice to existing customers. Grandfathering rules are written in the launch plan.
+
+## Documentation
+Every feature ships with a help centre article and an internal release note. Release notes are published within 2 business days of launch.

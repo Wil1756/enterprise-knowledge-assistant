@@ -1,23 +1,25 @@
 # Enterprise Knowledge Assistant
 
-A retrieval-augmented assistant that answers questions from company documents and shows the exact passage behind each answer. The interface follows the clarity and trust patterns of modern enterprise AI search: a clean workspace, suggested questions, cited answers, and a clear "I don't know" when the document does not cover the topic.
-
-**Live demo:** [https://spry-spruce-b72zvg8.tmp.now](https://spry-spruce-b72zvg8.tmp.now)
+An enterprise AI search workspace built with retrieval-augmented generation (RAG). It indexes company documents, answers questions with cited passages, shows confidence, and includes a sources explorer, AI document summaries, and an evaluation dashboard.
 
 ## Features
 
-- **Ask anything** — a focused search-style home with suggested questions for work arrangement, leave, technology standards, and out-of-scope checks.
-- **Cited answers** — every answer points to the passage it came from. Open the source chips to read the full passage and its relevance score.
-- **Grounded only** — answers come only from `Data/data.txt`. If the answer is not in the document, the assistant says so.
-- **Local retrieval** — TF-IDF similarity ranks sentence-safe chunks, so the demo works without any API key.
-- **Optional LLM** — set `OPENAI_API_KEY` to let a model write the answer from the retrieved passages. Citations stay the same.
-- **Responsive** — works on desktop, tablet, and phone.
+- **Ask the knowledge base** — eight suggested questions across HR, engineering, security, finance, product, support, and Uganda operations.
+- **Cited answers** — every answer links to the exact passage it came from. Open the source chips to read the passage, its document, section, relevance score, and BM25 score.
+- **Confidence and honesty** — each answer shows a confidence level and score, offers follow-up questions, and says "I couldn't find that" when the documents do not cover the topic.
+- **Multi-document knowledge base** — 9 documents with 90+ passages in `Data/documents/`, covering the company handbook, HR benefits, engineering standards, security policy, IT support, finance and procurement, product playbook, customer support, and Uganda operations.
+- **Retrieval engine** — BM25 ranking with synonym expansion, document and section title boosts, and sentence-safe chunking.
+- **Sources explorer** — browse documents by category, search every passage, inspect sections, and generate an extractive AI summary of any document.
+- **Insights and evaluation** — 15 test questions measure whether the right document is retrieved and cited. The dashboard also shows usage, coverage, answer speed, recent questions, most-asked questions, and feedback totals.
+- **Answer tools** — copy an answer, mark it helpful or not helpful, and follow up with one click.
+- **Optional LLM** — set `OPENAI_API_KEY` to let a model write the answer from the same retrieved passages. Citations stay the same.
+- **Responsive** — desktop sidebar becomes a slide-out menu on phones and tablets.
 
 ## Tech stack
 
 - Next.js 15 (App Router) + React 19 + TypeScript
-- Local TF-IDF retrieval in `lib/rag.ts`
-- Route handler at `app/api/ask/route.ts`
+- Local BM25 retrieval and evaluation in `lib/rag.ts`
+- API routes: `/api/ask`, `/api/documents`, `/api/search`, `/api/summarize`, `/api/insights`, `/api/feedback`
 - Optional OpenAI chat completions for answer writing
 - Deployed on Vercel
 
@@ -48,24 +50,41 @@ Without `OPENAI_API_KEY`, the app uses extractive answers from the top passages.
 
 ## How it works
 
-1. `loadChunks()` splits the handbook into sentence-safe chunks of up to 240 characters.
-2. `retrieve()` ranks chunks against the question with TF-IDF cosine similarity.
-3. `answerQuestion()` returns the top passages as sources and either an LLM answer or an extractive answer with `[n]` citations.
+1. `loadDocuments()` parses each document into sections and sentence-safe chunks.
+2. `retrieve()` ranks chunks with BM25, synonym expansion, and title boosts.
+3. `answerQuestion()` extracts the best sentences with `[n]` citations, or lets an LLM write from the same passages.
+4. `evaluate()` runs the golden question set and reports retrieval accuracy.
+5. `getInsights()` reports usage, coverage, latency, and feedback.
+
+## API
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| POST | `/api/ask` | Ask a question, get an answer, sources, confidence, and follow-ups |
+| GET | `/api/documents` | List documents, or pass `?doc=<id>` for sections and passages |
+| GET | `/api/search?q=` | Search every passage in the knowledge base |
+| POST | `/api/summarize` | Extract an AI summary for one document |
+| GET | `/api/insights` | Usage insights and retrieval evaluation |
+| POST | `/api/feedback` | Record helpful or not helpful feedback |
 
 ## Project structure
 
 ```
 app/
-├── api/ask/route.ts   # POST /api/ask
-├── globals.css        # Design tokens and layout
+├── api/                  # ask, documents, search, summarize, insights, feedback
+├── globals.css
 ├── layout.tsx
-└── page.tsx           # Sidebar + workspace
+└── page.tsx
 components/
-└── Chat.tsx           # Hero prompts, messages, sources, composer
+├── Chat.tsx              # Hero prompts, messages, citations, feedback
+├── InsightsView.tsx      # Evaluation and usage dashboard
+├── SourcesView.tsx       # Document explorer, passage search, AI summary
+└── Workspace.tsx         # Sidebar navigation and views
 lib/
-└── rag.ts             # Chunking, retrieval, answer generation
+└── rag.ts                # Parsing, retrieval, answers, evaluation
 Data/
-└── data.txt           # Company handbook
+├── data.txt              # Original handbook
+└── documents/            # 9 company documents
 ```
 
 ## Deploy
