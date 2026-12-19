@@ -1,0 +1,31 @@
+# Company Handbook
+@category: Company
+@owner: People Team
+@updated: 2026-11-20
+
+## Work arrangement
+Employees follow a hybrid work schedule. Office attendance is required on Tuesday, Wednesday, and Thursday. Monday and Friday may be worked remotely with manager approval.
+
+## Core working hours
+Core collaboration hours are 10:00 to 15:00 East Africa Time (EAT). Outside core hours, teams arrange their own schedules. Employees must be reachable on Slack during core hours.
+
+## Leave policy
+Full-time employees receive 30 days of annual paid leave. Leave accrues monthly at 2.5 days per month and must be approved by a manager before use. Up to 5 unused leave days may be carried into the next calendar year and must be used by 31 March.
+
+## Public holidays
+The company observes all public holidays in the employee's country of employment. If a public holiday falls on a weekend, the company does not add a replacement day off.
+
+## Sick leave
+Employees receive 10 days of paid sick leave per year. A medical certificate is required for sick leave longer than 3 consecutive days.
+
+## Onboarding
+New employees complete a 30-day onboarding plan. Week one covers accounts, tools, security training, and team introductions. Week two covers the product and the codebase. Week four ends with a 30-day check-in with the manager.
+
+## Code of conduct
+Employees treat colleagues, customers, and partners with respect. Harassment, discrimination, and retaliation are not tolerated. Concerns can be raised with a manager, the People Team, or the anonymous ethics hotline.
+
+## Remote work setup
+Remote employees must have a reliable internet connection of at least 10 Mbps and a quiet workspace. The company provides a one-time home office allowance of UGX 1,500,000 for full-time employees after probation.
+
+## Probation
+The standard probation period is 3 months. A performance check happens at 60 days and a confirmation decision happens at 90 days.

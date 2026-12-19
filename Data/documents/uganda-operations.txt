@@ -1,0 +1,28 @@
+# Uganda Operations Guide
+@category: Operations
+@owner: Operations Team
+@updated: 2026-12-05
+
+## Office locations
+The head office is in Kololo, Kampala. The engineering hub is in Nakasero, Kampala. Field offices are in Entebbe, Jinja, Gulu, Mbarara, and Mbale. Each field office has a shared desk booking sheet.
+
+## Power and connectivity
+All offices have backup generators and inverter systems. Power outages should not stop work at an office. Staff working from home receive a monthly energy allowance of UGX 100,000. Office internet has a backup 4G router.
+
+## Transport
+Staff who work past 20:00 can use the company ride-hailing account to travel home. Field visits use the approved driver or a pool vehicle. A trip out of Kampala needs a travel request approved by a team lead.
+
+## Cashless payments
+Petty cash is capped at UGX 500,000 per office. All other local payments use mobile money or bank transfer. Receipts must be attached in the expense tool within 3 days.
+
+## Field travel risk
+Travel to areas with active security advisories needs a security briefing and approval from the operations lead. Staff share their travel plan, accommodation, and daily check-in contact before departure.
+
+## Statutory benefits
+The company remits NSSF for all employees at 10 percent employer and 5 percent employee contribution. PAYE is deducted monthly. Employees receive a payslip by the 3rd working day of each month.
+
+## Local holidays and events
+Team planners check the public holiday calendar before scheduling launches or workshops. The company sponsors two community events per year in each region where it has an office.
+
+## Procurement in Uganda
+Local suppliers need a valid TIN and trading licence. Mobile money payments above UGX 5,000,000 need finance approval. Goods must be inspected and received in the inventory system before payment.

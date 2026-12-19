@@ -1,0 +1,31 @@
+# Customer Support Playbook
+@category: Support
+@owner: Customer Experience Team
+@updated: 2026-08-22
+
+## Response times
+The support team replies to email and chat within 4 business hours. Phone calls are answered within 60 seconds during business hours. Support hours are Monday to Friday, 08:00 to 18:00 East Africa Time.
+
+## Priority levels
+Critical issues stop a customer from using the product and affect many users. High issues affect one team with no workaround. Medium issues have a workaround. Low issues are questions or cosmetic requests.
+
+## Escalation
+Agents escalate critical issues to the on-call engineer immediately and notify the account manager. An escalation needs the customer name, impact, steps to reproduce, and what has been tried. Account managers join within 30 minutes for enterprise customers.
+
+## Refunds
+Refunds are available within 14 days of purchase if the product was not used. Refund requests above USD 500 need manager approval. Refunds are processed to the original payment method within 10 business days.
+
+## Enterprise accounts
+Enterprise customers have a named account manager and a quarterly business review. Support tickets from enterprise accounts are tagged and reviewed daily. Uptime reports are shared monthly.
+
+## Communication tone
+Agents write in plain language, confirm what they understood, and give a clear next step and time. Agents never share internal system names or blame other teams. Every reply is proofread before it is sent.
+
+## Knowledge base
+Each new issue pattern is added to the help centre within 5 business days. Articles are reviewed every quarter and retired when they no longer match the product.
+
+## Customer satisfaction
+A survey is sent after each closed ticket. The target CSAT score is 90 percent positive. Low scores trigger a follow-up within 1 business day.
+
+## Data requests
+Customers can request a copy of their data or deletion of their account. Requests are sent to privacy@company.example and completed within 30 days. Identity must be verified before any data is shared.

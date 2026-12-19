@@ -1,0 +1,31 @@
+# Information Security Policy
+@category: Security
+@owner: Security Team
+@updated: 2026-11-05
+
+## Access control
+Employees must use multi-factor authentication for company accounts and must not share passwords. Access follows least privilege. Production admin access needs approval and is reviewed every quarter.
+
+## Password rules
+Passwords must be at least 14 characters and unique per service. The company provides a password manager and requires its use for work accounts. Passwords must never be stored in documents, code, or chat messages.
+
+## Device security
+Company laptops must use full-disk encryption and automatic screen lock after 5 minutes. Operating system updates must be installed within 7 days of release. Personal devices may access email only through the approved mobile app with a PIN.
+
+## Data classification
+Data is classified as Public, Internal, Confidential, or Restricted. Customer personal data and payment data are Confidential or Restricted. Confidential data must not leave company systems without encryption.
+
+## Incident reporting
+Employees must report suspected security incidents to security@company.example within 1 hour. Examples include phishing emails, lost laptops, and accidental data sharing. Do not delete evidence.
+
+## Acceptable use of AI
+External AI tools may only be used with Public or Internal data. Customer personal data, source code, credentials, and legal documents must not be entered into external AI tools. Approved internal AI tools may process Confidential data under the company data processing agreement.
+
+## Vendor risk
+New vendors that process customer data need a security review before contract signature. Reviews check encryption, access controls, incident history, and data residency.
+
+## Physical security
+Visitors must sign in at reception and wear a visitor badge. Clean desk policy applies in all offices. Printed confidential documents must be shredded after use.
+
+## Backups
+Critical systems are backed up daily with encrypted backups kept for 30 days. Restore tests run every quarter and results are reported to the security committee.
